@@ -21,6 +21,18 @@ Em um mundo onde dados sensíveis, contratos e documentos corporativos são diar
 
 ---
 
+## 📸 Capturas da Interface
+
+> Telas capturadas localmente utilizando documentos e imagens fictícios de demonstração.
+
+| Hub PDF Offline | Organizador Visual de PDF |
+| :---: | :---: |
+| ![Hub PDF Offline](docs/screenshots/ils1.png) | ![Organizador Visual de PDF](docs/screenshots/ils2.png) |
+| **Removedor de Fundo (IA Local — Antes / Depois)** | **TIF Suite em Modo Escuro** |
+| ![Removedor de Fundo com IA](docs/screenshots/ils3.png) | ![Organizador TIF Modo Escuro](docs/screenshots/ils4.png) |
+
+---
+
 ## ✨ Funcionalidades
 
 O sistema oferece três suítes completas de alta densidade operacional:

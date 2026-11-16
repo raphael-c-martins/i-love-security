@@ -5,6 +5,11 @@
 ## Diretrizes de Preservação
 > **ATENÇÃO:** É terminantemente PROIBIDO realizar o apagamento de logs da pasta `/logs/` ou o reset de banco de dados em qualquer circunstância de manutenção, atualização ou refatoração do sistema.
 
+## [16/11/2026] - Capturas da Interface Local no README.md
+
+- Adição de 4 capturas de tela em `docs/screenshots/` (`ils1.png`–`ils4.png`: Hub PDF Offline, Organizador Visual de PDF, Removedor de Fundo com IA Offline Antes/Depois e Organizador Visual de TIF em Modo Escuro), geradas em sandbox local com documentos e imagens sintéticos (`ID-001`).
+- Exibição da grade visual na seção `## 📸 Capturas da Interface` do `README.md` para pré-visualização antes do download.
+
 ## [23/10/2026] - FastAPI, Starlette e Pillow atualizados e CI
 
 - **fastapi 0.129.0 → 0.161.1, starlette 0.52.1 → 1.9.0, pillow 12.2.0 → 13.0.0, python-multipart 0.0.22 → 0.0.32:** havia 58 falhas conhecidas nessas versões; o conjunto novo não tem nenhuma. O código só usa `BackgroundTask` do Starlette, que continua igual no 1.x. Os 29 testes passaram.
