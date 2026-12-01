@@ -5,6 +5,10 @@
 ## Diretrizes de Preservação
 > **ATENÇÃO:** É terminantemente PROIBIDO realizar o apagamento de logs da pasta `/logs/` ou o reset de banco de dados em qualquer circunstância de manutenção, atualização ou refatoração do sistema.
 
+## [01/12/2026] - Blindagem do `.gitignore` para Pastas de Agentes
+
+- Adicionadas as entradas `/.agent/`, `/.agents/` e `/.claude/` ao `.gitignore` para evitar versionamento acidental de configurações e worktrees locais de agentes de IA.
+
 ## [16/11/2026] - Capturas da Interface Local no README.md
 
 - Adição de 4 capturas de tela em `docs/screenshots/` (`ils1.png`–`ils4.png`: Hub PDF Offline, Organizador Visual de PDF, Removedor de Fundo com IA Offline Antes/Depois e Organizador Visual de TIF em Modo Escuro), geradas em sandbox local com documentos e imagens sintéticos (`ID-001`).
