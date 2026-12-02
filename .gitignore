@@ -19,6 +19,9 @@ feedbacks/*
 TEMPORARIO/
 ferramentas/temp_tif/
 .vscode/
+/.agent/
+/.agents/
+/.claude/
 
 # Arquivos de sistema do Windows
 Thumbs.db
