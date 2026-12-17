@@ -16,7 +16,7 @@ from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 
 # IMPORTAÇÃO CORRIGIDA (Usando underlines em vez de hífens)
-from ferramentas import juntar_pdf, dividir_pdf, comprimir_pdf, conversao_img, conversao_word, organizar_pdf, remover_fundo, ferramentas_imagem, conversao_pdf_tiff, feedback, logs_frontend
+from ferramentas import juntar_pdf, dividir_pdf, comprimir_pdf, conversao_img, conversao_word, organizar_pdf, remover_fundo, ferramentas_imagem, conversao_pdf_tiff, feedback, logs_frontend, pdf_pdfa, seguranca_pdf, marca_dagua_pdf, utilitarios_pdf
 from utils.limpeza import limpar_temps_do_sistema
 from fastapi.responses import PlainTextResponse
 from utils.seguranca import aplicar_cabecalhos_seguranca, requisicao_cross_site_bloqueada, obter_ip_cliente
@@ -90,6 +90,10 @@ app.include_router(organizar_pdf.router)
 app.include_router(remover_fundo.router)
 app.include_router(ferramentas_imagem.router)
 app.include_router(conversao_pdf_tiff.router)
+app.include_router(pdf_pdfa.router)
+app.include_router(seguranca_pdf.router)
+app.include_router(marca_dagua_pdf.router)
+app.include_router(utilitarios_pdf.router)
 app.include_router(feedback.router)
 app.include_router(logs_frontend.router)
 
@@ -139,7 +143,12 @@ ROOT_PDF_SLUGS = [
     "organizar", "organizar-pdf",
     "pdf-imagem", "pdf-para-imagem",
     "pdf-word", "pdf-para-word",
-    "pdf-tiff", "pdf-para-tiff"
+    "pdf-tiff", "pdf-para-tiff",
+    "pdf-pdfa", "pdfa",
+    "proteger-pdf", "desbloquear-pdf",
+    "marca-dagua", "limpar-metadados",
+    "achatar-pdf", "rotacionar-pdf",
+    "remover-paginas-brancas",
 ]
 
 for _slug in ROOT_PDF_SLUGS:

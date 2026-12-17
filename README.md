@@ -41,10 +41,11 @@ O sistema oferece três suítes completas de alta densidade operacional:
 - **Juntar PDFs**: Una múltiplos documentos com reordenação dinâmica.
 - **Dividir PDFs**: Separe por intervalos, páginas avulsas ou extraia páginas específicas.
 - **Comprimir PDFs**: Otimização via Ghostscript com múltiplos níveis de redução mantendo a legibilidade.
-- **Organizar Páginas**: Grade visual interativa com miniaturas, rotação e exclusão de páginas antes de salvar.
+- **Organizar e Rotacionar Páginas**: Grade visual interativa com miniaturas, exclusão e rotação de páginas (`90°`/`180°`/`270°`) por intervalo.
+- **PDF/A & Segurança**: Conversão arquivística **PDF/A-2b/1b**, proteção e desbloqueio **AES-256**, **Marca d'Água**, **Limpar Metadados** (Info/XMP/anotações), **Achatar PDF** e **Remover Páginas em Branco**.
 - **Conversão Segura**:
-  - PDF $\leftrightarrow$ Imagens (JPG/PNG)
-  - PDF $\leftrightarrow$ Word (DOCX $\rightarrow$ PDF e vice-versa via motor headless local)
+  - PDF $\leftrightarrow$ Imagens (`JPG`/`PNG`/`WebP`)
+  - PDF $\leftrightarrow$ Word (`DOCX` $\rightarrow$ PDF e vice-versa via `pdf2docx` / LibreOffice headless local)
   - PDF $\leftrightarrow$ TIFF Multipáginas (transforma um PDF de $N$ páginas em 1 arquivo TIFF com $N$ frames e vice-versa).
 
 ### 🖼️ 2. TIF Suite & Motores Avançados (BigTIFF)
