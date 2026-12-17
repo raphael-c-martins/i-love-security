@@ -24,8 +24,10 @@ def _escrever_log(mensagem: str, client_ip: str):
     
     timestamp = agora.strftime("%H:%M:%S")
     
-    # Log com o IP de quem fez a requisição
-    linha_log = f"[{timestamp}] [IP: {client_ip}] {mensagem}\n"
+    # Log com o IP de quem fez a requisição (sanitizado contra CWE-117 Log Injection)
+    ip_limpo = str(client_ip).replace("\r", " ").replace("\n", " ")
+    msg_limpa = str(mensagem).replace("\r", " ").replace("\n", " ")
+    linha_log = f"[{timestamp}] [IP: {ip_limpo}] {msg_limpa}\n"
     
     with open(caminho_arquivo, "a", encoding="utf-8") as f:
         f.write(linha_log)

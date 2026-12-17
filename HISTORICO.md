@@ -5,6 +5,20 @@
 ## Diretrizes de Preservação
 > **ATENÇÃO:** É terminantemente PROIBIDO realizar o apagamento de logs da pasta `/logs/` ou o reset de banco de dados em qualquer circunstância de manutenção, atualização ou refatoração do sistema.
 
+## [17/12/2026] - Novas Ferramentas PDF (PDF/A, AES-256, Marca d'Água, LGPD e Utilitários) + Melhorias de Segurança e Windows
+
+- **Novas ferramentas integradas (backend + interface offline em `visual/js/modules/pdf_advanced_ui.js`):**
+  - **Converter para PDF/A (`2b`/`1b`):** via Ghostscript com `-dSAFER` e verificação de integridade `_survived`.
+  - **Proteger / Desbloquear (`AES-256`):** criptografia e desbloqueio com senha.
+  - **Marca d'Água / Carimbo:** inserção de carimbo textual (`diagonal`, `center`, `top_center`, `bottom_center`) com controle de opacidade.
+  - **Limpar Metadados (LGPD):** remoção de autor, XML/XMP, histórico e opção de remover anotações/links.
+  - **Achatar PDF (`formularios`/`rasterizar`), Rotacionar Páginas (`90`/`180`/`270` por intervalos) e Remover Páginas em Branco.**
+- **Segurança, HA e compatibilidade multiplataforma:**
+  - Helpers em `utils/pdf_helpers.py` (anti-Zip Slip e `Content-Disposition` RFC 5987) e `utils/ghostscript.py`, sanitização `\r`/`\n` anti-CWE-117 em `utils/logger.py`, suporte a `PNG` + `asyncio.to_thread` em `conversao_img.py`, e `conversao_word.py` usando `pdf2docx` + LibreOffice `--headless` com perfil isolado também no Windows (sem depender de Microsoft Word COM).
+  - Filtro de categoria **Segurança** populado na interface, Tailwind compilado localmente (`visual/css/tailwind.css`), `requirements-ci.txt` alinhado e `.github/workflows/ci.yml` com instalação de `ghostscript`.
+- **Validação:** `compileall` e **41/41** testes em `tests/` aprovados.
+- **Issue:** [#3](https://github.com/raphael-c-martins/i-love-security/issues/3).
+
 ## [01/12/2026] - Blindagem do `.gitignore` para Pastas de Agentes
 
 - Adicionadas as entradas `/.agent/`, `/.agents/` e `/.claude/` ao `.gitignore` para evitar versionamento acidental de configurações e worktrees locais de agentes de IA.

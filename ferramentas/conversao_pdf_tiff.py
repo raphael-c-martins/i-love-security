@@ -13,10 +13,16 @@ from fastapi import APIRouter, UploadFile, File, Response, Request
 from fastapi.responses import FileResponse
 from starlette.background import BackgroundTask
 from typing import List
+from utils.pdf_helpers import (
+    construir_content_disposition,
+    nome_base_seguro,
+    nome_unico_zip,
+)
 from PIL import Image
 Image.MAX_IMAGE_PIXELS = None
 import fitz  # PyMuPDF
 from utils.logger import registrar_log
+from utils.seguranca import obter_ip_cliente
 from utils.limpeza import criar_dir_temp
 from utils.tiff_engine import mesclar_tiffs_streaming, inspecionar_tiff
 
@@ -163,8 +169,8 @@ async def pdf_para_tif(files: List[UploadFile] = File(...)):
     resultados = []  # (nome_arquivo, bytes_tiff)
 
     for file_obj in files:
-        original_name = file_obj.filename or "documento"
-        base_name = os.path.splitext(original_name)[0]
+        original_name = nome_base_seguro(file_obj.filename, "documento")
+        base_name = original_name
 
         try:
             content = await file_obj.read()
@@ -210,13 +216,14 @@ async def pdf_para_tif(files: List[UploadFile] = File(...)):
         return Response(
             content=dados,
             media_type="image/tiff",
-            headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+            headers={"Content-Disposition": construir_content_disposition(nome)},
         )
     else:
         zip_buffer = io.BytesIO()
+        usados = set()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             for nome, dados in resultados:
-                zf.writestr(nome, dados)
+                zf.writestr(nome_unico_zip(nome, usados), dados)
 
         return Response(
             content=zip_buffer.getvalue(),
@@ -237,8 +244,8 @@ async def tif_para_pdf(files: List[UploadFile] = File(...)):
     resultados = []  # (nome_arquivo, bytes_pdf)
 
     for file_obj in files:
-        original_name = file_obj.filename or "documento"
-        base_name = os.path.splitext(original_name)[0]
+        original_name = nome_base_seguro(file_obj.filename, "documento")
+        base_name = original_name
 
         try:
             content = await file_obj.read()
@@ -284,13 +291,14 @@ async def tif_para_pdf(files: List[UploadFile] = File(...)):
         return Response(
             content=dados,
             media_type="application/pdf",
-            headers={"Content-Disposition": f'attachment; filename="{nome}"'},
+            headers={"Content-Disposition": construir_content_disposition(nome)},
         )
     else:
         zip_buffer = io.BytesIO()
+        usados = set()
         with zipfile.ZipFile(zip_buffer, "w", zipfile.ZIP_DEFLATED) as zf:
             for nome, dados in resultados:
-                zf.writestr(nome, dados)
+                zf.writestr(nome_unico_zip(nome, usados), dados)
 
         return Response(
             content=zip_buffer.getvalue(),
@@ -316,7 +324,7 @@ async def juntar_tiffs(request: Request, files: List[UploadFile] = File(...)):
     if not files:
         return Response(content="Nenhum arquivo enviado.", status_code=400)
 
-    ip_cliente = request.client.host if request.client else "Desconhecido"
+    ip_cliente = obter_ip_cliente(request)
     temp_dir = criar_dir_temp("merge_tif")
 
     try:
@@ -367,6 +375,6 @@ async def juntar_tiffs(request: Request, files: List[UploadFile] = File(...)):
         _cleanup_dir(temp_dir)
         tb = traceback.format_exc()
         await registrar_log(f"[ERRO] Falha ao juntar TIFs: {str(e)}\n{tb}")
-        return Response(content=f"Erro ao juntar TIFs: {str(e)}", status_code=500)
+        return Response(content="Erro interno ao juntar TIFs.", status_code=500)
 
 

@@ -1,207 +1,261 @@
-from fastapi import APIRouter, UploadFile, Response
-from typing import List
-from utils.logger import registrar_log
-from pdf2docx import Converter
-import os
-import tempfile
-import subprocess
 import asyncio
-import fitz
-import docx
-from docx.shared import Inches
+import os
+import shutil
+import subprocess
+import tempfile
+from pathlib import Path
+from typing import List, Optional
 
-# Imports condicionais para Windows
-if os.name == 'nt':
-    import pythoncom  # Necessário para COM em threads no Windows
-    import winreg
-    import win32com.client
-    from docx2pdf import convert
-else:
+import docx
+import fitz
+from docx.shared import Inches
+from fastapi import APIRouter, HTTPException, Response, UploadFile
+from pdf2docx import Converter
+
+from utils.logger import registrar_log
+from utils.pdf_helpers import construir_content_disposition, nome_base_seguro
+
+try:
+    import pythoncom  # Necessário apenas para fallback COM opcional no Windows
+    from docx2pdf import convert as _docx2pdf_convert
+
+    _WINDOWS_COM_AVAILABLE = os.name == "nt"
+except ImportError:
     pythoncom = None
-    winreg = None
-    win32com = None
-    convert = None
+    _docx2pdf_convert = None
+    _WINDOWS_COM_AVAILABLE = False
 
 router = APIRouter()
 
-# --- ROTA 1: PDF PARA WORD (DOCX) ---
-@router.post("/api/pdf-para-word")
-async def pdf_para_word(files: List[UploadFile]):
-    file_obj = files[0]
-    original_name = file_obj.filename.replace(".pdf", "")
-    
-    file_content = await file_obj.read()
-    bytes_in = len(file_content)
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".pdf") as tmp_pdf:
-        tmp_pdf.write(file_content)
-        tmp_pdf_path = tmp_pdf.name
 
-    tmp_pdf_path = os.path.abspath(tmp_pdf_path)
-    tmp_docx_path = os.path.abspath(tmp_pdf_path.replace(".pdf", ".docx"))
+def _find_soffice_cmd() -> Optional[str]:
+    """Localiza o executavel do LibreOffice (soffice) em PATH ou pastas padrao do Windows."""
+    cmd = shutil.which("soffice") or shutil.which("libreoffice")
+    if cmd:
+        return cmd
 
-    def is_pdf_corrupted(pdf_path):
-        try:
-            doc = fitz.open(pdf_path)
+    if os.name == "nt":
+        for candidate in (
+            r"C:\Program Files\LibreOffice\program\soffice.exe",
+            r"C:\Program Files (x86)\LibreOffice\program\soffice.exe",
+        ):
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def _is_pdf_corrupted(pdf_path: str) -> bool:
+    try:
+        with fitz.open(pdf_path) as doc:
             texto_total = ""
             for i in range(min(3, len(doc))):
                 texto_total += doc[i].get_text()
-            
-            if not texto_total:
-                return False
-                
-            unprintable = sum(1 for c in texto_total if not c.isprintable() and c not in '\n\r\t')
-            ratio = unprintable / len(texto_total)
-            
-            return ratio > 0.05 # Se > 5% lixo, é corrompido
-        except UnicodeEncodeError:
-            return True
-        except Exception:
+
+        if not texto_total:
             return False
 
-    def rasterize_pdf_to_docx(pdf_path, docx_path):
-        doc = docx.Document()
-        sections = doc.sections
-        for section in sections:
-            section.top_margin = Inches(0.5)
-            section.bottom_margin = Inches(0.5)
-            section.left_margin = Inches(0.5)
-            section.right_margin = Inches(0.5)
+        unprintable = sum(
+            1 for c in texto_total if not c.isprintable() and c not in "\n\r\t"
+        )
+        return (unprintable / len(texto_total)) > 0.05
+    except UnicodeEncodeError:
+        return True
+    except Exception:
+        return False
 
-        pdf = fitz.open(pdf_path)
-        for page in pdf:
-            pix = page.get_pixmap(dpi=150)
-            img_path = pdf_path.replace(".pdf", f"_page_{page.number}.jpg")
-            pix.save(img_path)
-            doc.add_picture(img_path, width=Inches(7.2))
-            os.remove(img_path)
-        doc.save(docx_path)
 
-    def disable_pdf_warning():
-        if os.name != 'nt':
-            return
-        try:
-            key = winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Software\Microsoft\Office\16.0\Word\Options")
-            winreg.SetValueEx(key, "DisableConvertPdfWarning", 0, winreg.REG_DWORD, 1)
-            winreg.CloseKey(key)
-        except Exception as e:
-            print(f"Erro ao configurar registro para Word: {e}")
+def _rasterize_pdf_to_docx(pdf_path: str, docx_path: str) -> None:
+    doc = docx.Document()
+    for section in doc.sections:
+        section.top_margin = Inches(0.5)
+        section.bottom_margin = Inches(0.5)
+        section.left_margin = Inches(0.5)
+        section.right_margin = Inches(0.5)
 
-    word = None
+    temp_imgs: List[str] = []
     try:
-        # Verifica se o arquivo está quebrado estruturalmente (camada de texto corrompida)
-        if is_pdf_corrupted(tmp_pdf_path):
-            print("Detectado PDF corrompido. Iniciando fallback via rasterização (Image->Word).")
-            rasterize_pdf_to_docx(tmp_pdf_path, tmp_docx_path)
-        else:
-            if os.name == 'nt':
-                disable_pdf_warning()
-                pythoncom.CoInitialize()
-                
-                # DispatchEx garante uma nova instância isolada que não conflita com Word aberto do usuário
-                word = win32com.client.DispatchEx("Word.Application")
-                word.Visible = False
-                word.DisplayAlerts = False
-                
-                # Abre o PDF forçando a leitura sem caixas de diálogo
-                doc = word.Documents.Open(tmp_pdf_path, ConfirmConversions=False, ReadOnly=True)
-                doc.SaveAs2(tmp_docx_path, FileFormat=16) # 16 = wdFormatDocumentDefault
-                doc.Close()
-                word.Quit()
-                word = None
-            else:
-                # No Linux, usa pdf2docx
-                cv = Converter(tmp_pdf_path)
-                cv.convert(tmp_docx_path, start=0, end=None)
-                cv.close()
-
-        with open(tmp_docx_path, "rb") as f:
-            docx_content = f.read()
-
-    except Exception as e:
-        print(f"Erro na conversão PDF->Word via COM: {e}")
-        return Response(content=f"Erro na conversão: {str(e)}", status_code=500)
-
+        with fitz.open(pdf_path) as pdf:
+            for page in pdf:
+                pix = page.get_pixmap(dpi=150)
+                img_path = f"{pdf_path}_page_{page.number}.jpg"
+                temp_imgs.append(img_path)
+                pix.save(img_path)
+                doc.add_picture(img_path, width=Inches(7.2))
+        doc.save(docx_path)
     finally:
-        try:
-            if os.name == 'nt' and word:
-                word.Quit()
-        except Exception:
-            pass
-        if os.name == 'nt':
-            pythoncom.CoUninitialize()
-        
-        if os.path.exists(tmp_pdf_path): os.remove(tmp_pdf_path)
-        if os.path.exists(tmp_docx_path): os.remove(tmp_docx_path)
+        for img_path in temp_imgs:
+            if os.path.exists(img_path):
+                try:
+                    os.remove(img_path)
+                except OSError:
+                    pass
 
-    # Registro de log para auditoria
+
+def _run_pdf2docx_sync(pdf_path: str, docx_path: str) -> None:
+    cv = Converter(pdf_path)
+    try:
+        cv.convert(docx_path, start=0, end=None)
+    finally:
+        cv.close()
+
+
+@router.post("/api/pdf-para-word")
+async def pdf_para_word(files: List[UploadFile]):
+    if not files:
+        raise HTTPException(status_code=400, detail="Nenhum PDF enviado.")
+
+    file_obj = files[0]
+    base_name = nome_base_seguro(file_obj.filename, "documento")
+    file_content = await file_obj.read()
+    if not file_content:
+        raise HTTPException(status_code=400, detail="Arquivo PDF vazio.")
+
+    bytes_in = len(file_content)
+
+    with tempfile.TemporaryDirectory(prefix="ils_word_") as tmp_dir:
+        tmp_pdf_path = os.path.join(tmp_dir, "entrada.pdf")
+        tmp_docx_path = os.path.join(tmp_dir, "saida.docx")
+        with open(tmp_pdf_path, "wb") as f_in:
+            f_in.write(file_content)
+
+        try:
+            corrupted = await asyncio.to_thread(_is_pdf_corrupted, tmp_pdf_path)
+            if corrupted:
+                await registrar_log(
+                    f"[AVISO] PDF com camada de texto corrompida detectado; aplicando rasterizacao segura ({base_name}.pdf)."
+                )
+                await asyncio.to_thread(_rasterize_pdf_to_docx, tmp_pdf_path, tmp_docx_path)
+            else:
+                await asyncio.to_thread(_run_pdf2docx_sync, tmp_pdf_path, tmp_docx_path)
+
+            if not os.path.isfile(tmp_docx_path):
+                raise RuntimeError("Arquivo DOCX de saida nao foi gerado.")
+
+            with open(tmp_docx_path, "rb") as f_out:
+                docx_content = f_out.read()
+        except HTTPException:
+            raise
+        except Exception as e:
+            await registrar_log(f"[ERRO] Falha na conversao PDF->Word: {e}")
+            raise HTTPException(
+                status_code=500,
+                detail="Erro ao converter o PDF para Word.",
+            )
+
     bytes_out = len(docx_content)
-    await registrar_log(f"Converteu PDF '{original_name}.pdf' para Word (.docx) ({bytes_in} bytes -> {bytes_out} bytes)")
+    await registrar_log(
+        f"Converteu PDF '{base_name}.pdf' para Word (.docx) ({bytes_in} bytes -> {bytes_out} bytes)"
+    )
 
     return Response(
         content=docx_content,
         media_type="application/vnd.openxmlformats-officedocument.wordprocessingml.document",
-        headers={"Content-Disposition": f"attachment; filename={original_name}.docx"}
+        headers={
+            "Content-Disposition": construir_content_disposition(f"{base_name}.docx")
+        },
     )
 
-# --- ROTA 2: WORD (DOCX) PARA PDF ---
+
+def _run_libreoffice_word_to_pdf(
+    soffice_cmd: str, doc_path: str, out_dir: str, profile_dir: str
+) -> subprocess.CompletedProcess:
+    profile_uri = Path(profile_dir).resolve().as_uri()
+    cmd = [
+        soffice_cmd,
+        "--headless",
+        "--norestore",
+        "--nofirststartwizard",
+        f"-env:UserInstallation={profile_uri}",
+        "--convert-to",
+        "pdf",
+        "--outdir",
+        out_dir,
+        doc_path,
+    ]
+    return subprocess.run(
+        cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=90
+    )
+
+
 @router.post("/api/word-para-pdf")
 async def word_para_pdf(files: List[UploadFile]):
+    if not files:
+        raise HTTPException(status_code=400, detail="Nenhum documento Word enviado.")
+
     file_obj = files[0]
-    original_name = file_obj.filename.replace(".docx", "")
-    
-    # docx2pdf requer caminhos absolutos no Windows
+    raw_name = file_obj.filename or "documento.docx"
+    _, raw_ext = os.path.splitext(raw_name)
+    ext = raw_ext.lower() if raw_ext.lower() in (".docx", ".doc") else ".docx"
+    base_name = nome_base_seguro(raw_name, "documento")
+
     file_content = await file_obj.read()
+    if not file_content:
+        raise HTTPException(status_code=400, detail="Arquivo Word vazio.")
+
     bytes_in = len(file_content)
-    with tempfile.NamedTemporaryFile(delete=False, suffix=".docx") as tmp_docx:
-        tmp_docx.write(file_content)
-        tmp_docx_path = os.path.abspath(tmp_docx.name)
+    soffice_cmd = _find_soffice_cmd()
 
-    tmp_pdf_path = tmp_docx_path.replace(".docx", ".pdf")
+    with tempfile.TemporaryDirectory(prefix="ils_w2p_") as tmp_dir:
+        tmp_doc_path = os.path.join(tmp_dir, f"entrada{ext}")
+        tmp_pdf_path = os.path.join(tmp_dir, "entrada.pdf")
+        profile_dir = os.path.join(tmp_dir, "lo_profile")
+        os.makedirs(profile_dir, exist_ok=True)
 
-    try:
-        if os.name == 'nt':
-            # Inicializa COM para esta thread (crítico no Windows/FastAPI)
-            pythoncom.CoInitialize()
-            
-            # Converte
-            convert(tmp_docx_path, tmp_pdf_path)
-        else:
-            # Converte usando LibreOffice no Linux (thread separada para HA)
-            diretorio_saida = os.path.dirname(tmp_docx_path)
-            cmd = ['libreoffice', '--headless', '--convert-to', 'pdf', '--outdir', diretorio_saida, tmp_docx_path]
+        with open(tmp_doc_path, "wb") as f_in:
+            f_in.write(file_content)
 
-            def _run_libreoffice():
-                return subprocess.run(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=60)
+        try:
+            if soffice_cmd:
+                process = await asyncio.to_thread(
+                    _run_libreoffice_word_to_pdf,
+                    soffice_cmd,
+                    tmp_doc_path,
+                    tmp_dir,
+                    profile_dir,
+                )
+                if process.returncode != 0:
+                    stderr_txt = process.stderr.decode("utf-8", errors="ignore").strip()
+                    raise RuntimeError(
+                        f"LibreOffice retornou codigo {process.returncode}: {stderr_txt}"
+                    )
+            elif _WINDOWS_COM_AVAILABLE and pythoncom and _docx2pdf_convert:
+                def _run_convert_sync(d_in: str, p_out: str) -> None:
+                    pythoncom.CoInitialize()
+                    try:
+                        _docx2pdf_convert(d_in, p_out)
+                    finally:
+                        pythoncom.CoUninitialize()
 
-            process = await asyncio.to_thread(_run_libreoffice)
-            if process.returncode != 0:
-                error_msg = process.stderr.decode('utf-8', errors='ignore')
-                print(f"❌ Erro LibreOffice: {error_msg}")
-                raise Exception(f"Erro no LibreOffice (código {process.returncode}): {error_msg}")
-            
-            if not os.path.exists(tmp_pdf_path):
-                raise Exception("LibreOffice converteu o arquivo, mas o PDF de saída não foi gerado.")
-        
-        with open(tmp_pdf_path, "rb") as f:
-            pdf_content = f.read()
+                await asyncio.to_thread(_run_convert_sync, tmp_doc_path, tmp_pdf_path)
+            else:
+                raise HTTPException(
+                    status_code=503,
+                    detail="Conversor Word para PDF (LibreOffice) nao esta disponivel no servidor.",
+                )
 
-    except Exception as e:
-        print(f"Erro na conversão Word->PDF: {e}")
-        return Response(content=str(e), status_code=500)
-        
-    finally:
-        # Limpeza
-        if os.path.exists(tmp_docx_path): os.remove(tmp_docx_path)
-        if os.path.exists(tmp_pdf_path): os.remove(tmp_pdf_path)
-        if os.name == 'nt':
-            pythoncom.CoUninitialize()
+            if not os.path.isfile(tmp_pdf_path):
+                raise RuntimeError("Arquivo PDF de saida nao foi gerado.")
 
-    # Registro de log para auditoria
+            with open(tmp_pdf_path, "rb") as f_out:
+                pdf_content = f_out.read()
+        except HTTPException:
+            raise
+        except Exception as e:
+            await registrar_log(f"[ERRO] Falha na conversao Word->PDF: {e}")
+            raise HTTPException(
+                status_code=500,
+                detail="Erro ao converter o documento Word para PDF.",
+            )
+
     bytes_out = len(pdf_content)
-    await registrar_log(f"Converteu Word '{original_name}.docx' para PDF ({bytes_in} bytes -> {bytes_out} bytes)")
+    await registrar_log(
+        f"Converteu Word '{base_name}{ext}' para PDF ({bytes_in} bytes -> {bytes_out} bytes)"
+    )
 
     return Response(
         content=pdf_content,
         media_type="application/pdf",
-        headers={"Content-Disposition": f"attachment; filename={original_name}.pdf"}
+        headers={
+            "Content-Disposition": construir_content_disposition(f"{base_name}.pdf")
+        },
     )

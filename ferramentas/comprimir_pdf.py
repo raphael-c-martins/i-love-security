@@ -1,35 +1,15 @@
-import subprocess
 import asyncio
 import os
 import shutil
-import sys
-import urllib.parse
 import fitz  # PyMuPDF engine para fallback nativo
 from fastapi import APIRouter, UploadFile, Form, Response, HTTPException
 from typing import List
+from utils.ghostscript import get_ghostscript_cmd, run_ghostscript
 from utils.logger import registrar_log
 from utils.limpeza import criar_dir_temp
+from utils.pdf_helpers import construir_content_disposition, nome_base_seguro
 
 router = APIRouter()
-
-def get_ghostscript_cmd():
-    """Busca dinamicamente o executável do Ghostscript no sistema."""
-    if os.name == 'nt':
-        system_gs = shutil.which("gswin64c") or shutil.which("gswin32c")
-        if system_gs:
-            return system_gs
-
-        gs_dir = r"C:\Program Files\gs"
-        if os.path.exists(gs_dir):
-            for root, _, files in os.walk(gs_dir):
-                if "gswin64c.exe" in files:
-                    return os.path.join(root, "gswin64c.exe")
-                if "gswin32c.exe" in files:
-                    return os.path.join(root, "gswin32c.exe")
-        return "gswin64c"
-    else:
-        system_gs = shutil.which("gs")
-        return system_gs if system_gs else "gs"
 
 GHOSTSCRIPT_CMD = get_ghostscript_cmd()
 
@@ -82,8 +62,7 @@ async def comprimir_pdf(
         raise HTTPException(status_code=400, detail="Nenhum arquivo enviado.")
         
     file_obj = files[0]
-    raw_name = file_obj.filename or "documento.pdf"
-    original_name = raw_name.rsplit(".", 1)[0]
+    original_name = nome_base_seguro(file_obj.filename)
     
     temp_dir = criar_dir_temp("pdf_compress")
     input_path = os.path.join(temp_dir, "input.pdf")
@@ -94,6 +73,14 @@ async def comprimir_pdf(
             shutil.copyfileobj(file_obj.file, buffer)
 
         tamanho_original = os.path.getsize(input_path)
+        if tamanho_original == 0:
+            raise HTTPException(status_code=400, detail="O arquivo enviado está vazio (0 bytes).")
+
+        # Validação de assinatura mágica de PDF
+        with open(input_path, "rb") as check_f:
+            magic_header = check_f.read(4)
+        if magic_header != b"%PDF":
+            raise HTTPException(status_code=400, detail="O arquivo enviado não é um PDF válido ou está corrompido.")
         is_grayscale = grayscale.lower() == 'true'
 
         # --- CONFIGURAÇÃO DE NÍVEIS DE COMPRESSÃO ---
@@ -143,21 +130,8 @@ async def comprimir_pdf(
         c_string = f"<</ColorImageDict <</QFactor {q_factor} /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2]>> /GrayImageDict <</QFactor {q_factor} /Blend 1 /HSamples [2 1 1 2] /VSamples [2 1 1 2]>> >> setdistillerparams"
         stage1_args = base_args + ["-c", c_string, "-f", input_path]
 
-        startupinfo = None
-        if os.name == 'nt':
-            startupinfo = subprocess.STARTUPINFO()
-            startupinfo.dwFlags |= subprocess.STARTF_USESHOWWINDOW
-
-        def _run_cmd(cmd_list):
-            return subprocess.run(
-                cmd_list, 
-                stdout=subprocess.PIPE, 
-                stderr=subprocess.PIPE,
-                startupinfo=startupinfo
-            )
-
         success = False
-        res = await asyncio.to_thread(_run_cmd, stage1_args)
+        res = await asyncio.to_thread(run_ghostscript, stage1_args)
 
         if res.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
             success = True
@@ -165,7 +139,7 @@ async def comprimir_pdf(
             # --- ESTÁGIO 2: Ghostscript Modo Seguro (Sem setdistillerparams) ---
             print("⚠️ Estágio 1 falhou. Tentando Estágio 2 (Ghostscript Modo Seguro)...")
             stage2_args = base_args + ["-f", input_path]
-            res2 = await asyncio.to_thread(_run_cmd, stage2_args)
+            res2 = await asyncio.to_thread(run_ghostscript, stage2_args)
             if res2.returncode == 0 and os.path.exists(output_path) and os.path.getsize(output_path) > 0:
                 success = True
 
@@ -181,10 +155,7 @@ async def comprimir_pdf(
         tamanho_final = os.path.getsize(output_path)
         economia_pct = 100 - ((tamanho_final / tamanho_original) * 100) if tamanho_original > 0 else 0
 
-        # Formatação de filename RFC 5987 para prevenir erros de encode em cabeçalhos HTTP
-        safe_ascii_name = original_name.encode('ascii', errors='ignore').decode('ascii').strip() or "documento"
-        encoded_filename = urllib.parse.quote(f"{original_name}_OTIMIZADO.pdf")
-        content_disposition = f'attachment; filename="{safe_ascii_name}_OTIMIZADO.pdf"; filename*=UTF-8\'\'{encoded_filename}'
+        content_disposition = construir_content_disposition(f"{original_name}_OTIMIZADO.pdf")
 
         headers = {
             "Content-Disposition": content_disposition,
@@ -211,7 +182,7 @@ async def comprimir_pdf(
     except HTTPException:
         raise
     except Exception as e:
-        print(f"❌ Erro ao comprimir PDF: {e}")
-        raise HTTPException(status_code=500, detail=str(e))
+        await registrar_log(f"[ERRO] Falha ao comprimir PDF: {e}")
+        raise HTTPException(status_code=500, detail="Erro interno ao comprimir o PDF.")
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
