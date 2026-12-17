@@ -68,14 +68,17 @@ async function setupSplitVisualEditor(file) {
                     </div>
 
                     <div class="flex items-start gap-2 pt-2">
-                        <input type="checkbox" id="merge-checkbox" class="mt-1 rounded text-red-600 focus:ring-red-500 border-gray-300">
-                        <label for="merge-checkbox" class="text-xs text-gray-600 leading-tight">Juntar todas as partes selecionadas em um único PDF.</label>
+                        <input type="checkbox" id="split-individual-checkbox" class="mt-1 rounded text-red-600 focus:ring-red-500 border-gray-300">
+                        <label for="split-individual-checkbox" class="text-xs text-gray-600 leading-tight cursor-pointer">
+                            Separar cada página em um PDF individual (download em .zip).
+                            <span id="split-mode-hint" class="block text-[10px] text-gray-400 mt-0.5">Padrão: gera um único PDF com as páginas selecionadas.</span>
+                        </label>
                     </div>
                 </div>
 
                 <div class="mt-6 pt-6 border-t border-gray-100 flex flex-col gap-3">
                     <button id="process-btn-sidebar" class="w-full bg-red-600 hover:bg-red-700 text-white font-bold py-3 px-4 rounded-xl shadow-lg hover:shadow-xl transition-all transform hover:-translate-y-0.5 flex justify-center items-center gap-2">
-                        <span>Dividir PDF</span>
+                        <span id="split-btn-label">Extrair PDF Único</span>
                         <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M17 8l4 4m0 0l-4 4m4-4H3"></path></svg>
                     </button>
                     
@@ -164,6 +167,23 @@ async function setupSplitVisualEditor(file) {
         else location.reload();
     };
 
+    // Alterna rótulo do botão e dica conforme opção de PDFs individuais
+    const splitIndividualEl = document.getElementById('split-individual-checkbox');
+    if (splitIndividualEl) {
+        splitIndividualEl.onchange = () => {
+            const labelEl = document.getElementById('split-btn-label');
+            const hintEl = document.getElementById('split-mode-hint');
+            if (labelEl) {
+                labelEl.textContent = splitIndividualEl.checked ? 'Separar por Página (.zip)' : 'Extrair PDF Único';
+            }
+            if (hintEl) {
+                hintEl.textContent = splitIndividualEl.checked
+                    ? 'Saída em .zip: 1 arquivo PDF avulso por página selecionada.'
+                    : 'Padrão: gera um único PDF com as páginas selecionadas.';
+            }
+        };
+    }
+
     // Botão Processar
     document.getElementById('process-btn-sidebar').onclick = async () => {
         const btn = document.getElementById('process-btn-sidebar');
@@ -179,8 +199,8 @@ async function setupSplitVisualEditor(file) {
             formData.append("ranges", rangeInput.value);
         }
 
-        const mergeCheckbox = document.getElementById('merge-checkbox');
-        const shouldMerge = mergeCheckbox && mergeCheckbox.checked ? "true" : "false";
+        const splitIndividualCheckbox = document.getElementById('split-individual-checkbox');
+        const shouldMerge = splitIndividualCheckbox && splitIndividualCheckbox.checked ? "false" : "true";
         formData.append("merge_pages", shouldMerge);
 
         try {

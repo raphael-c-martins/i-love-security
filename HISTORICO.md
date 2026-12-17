@@ -5,6 +5,10 @@
 ## Diretrizes de Preservação
 > **ATENÇÃO:** É terminantemente PROIBIDO realizar o apagamento de logs da pasta `/logs/` ou o reset de banco de dados em qualquer circunstância de manutenção, atualização ou refatoração do sistema.
 
+## [17/12/2026] - Dividir PDF: Extração em PDF Único como Padrão e Opção de PDFs Individuais (Issue #5)
+
+- **Alteração em `visual/js/modules/split_ui.js`:** invertido o fluxo padrão do **Dividir PDF** para gerar um **único PDF** com as páginas selecionadas (**Extrair PDF Único**) por padrão (`merge_pages = "true"`), substituindo a checkbox por **`Separar cada página em um PDF individual (download em .zip)`** (desmarcada por padrão, alternando o botão para **Separar por Página (.zip)**).
+
 ## [17/12/2026] - Novas Ferramentas PDF (PDF/A, AES-256, Marca d'Água, LGPD e Utilitários) + Melhorias de Segurança e Windows
 
 - **Novas ferramentas integradas (backend + interface offline em `visual/js/modules/pdf_advanced_ui.js`):**
